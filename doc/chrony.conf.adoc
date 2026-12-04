@@ -2573,6 +2573,37 @@ An example of the use of this directive is:
 logdir /var/log/chrony
 ----
 
+[[lognamespace]]*lognamespace* _name_::
+This directive selects a <<timens,*timens*>> entry whose clock is used for
+timestamps in the *chronyd* log file. This keeps timestamps in a consistent
+host time scale when *chronyd* is started in a time namespace whose clock has
+been moved. If the directive is not present, the host clock is used as before.
++
+If the selected namespace is removed, logging falls back to the host clock.
+
+[[timens]]*timens* _name_ _offset_ _reference_::
+This directive records a time namespace in the namespace table. The _name_ is
+an arbitrary identifier, _offset_ is the namespace clock offset in seconds,
+and _reference_ is the namespace timestamp, in seconds since the Unix epoch, at
+which the offset applies. A positive offset means the namespace clock is ahead
+of the host clock. A negative offset means it is behind.
++
+The table stores the namespace name, offset, and reference time. Offset changes
+are kept as ordered epochs. If an offset update would move a converted timestamp
+backwards, the conversion holds at the previous value until the new mapping
+catches up, so conversion is always monotonic. Namespaces are isolated from each
+other and from the host clock.
++
+An example of the use of this directive is:
++
+----
+timens workload +5.0 1700000000.0
+lognamespace workload
+----
++
+This records that the _workload_ namespace clock is 5 seconds ahead of the host
+clock at namespace time 1700000000 and uses it for log timestamps.
+
 [[mailonchange]]*mailonchange* _email_ _threshold_::
 This directive defines an email address to which mail should be sent if
 *chronyd* applies a correction exceeding a particular threshold to the system

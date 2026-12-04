@@ -42,6 +42,7 @@
 #include "nameserv.h"
 #include "memory.h"
 #include "cmdparse.h"
+#include "timens.h"
 #include "util.h"
 
 /* ================================================== */
@@ -91,6 +92,8 @@ static void parse_smoothtime(char *);
 static void parse_source(char *line, char *type, int fatal);
 static void parse_sourcedir(char *);
 static void parse_tempcomp(char *);
+static void parse_timens(char *);
+static void parse_lognamespace(char *);
 
 /* ================================================== */
 /* Configuration variables */
@@ -133,6 +136,7 @@ static int do_log_tempcomp = 0;
 static int log_banner = 32;
 static char *logdir = NULL;
 static char *dumpdir = NULL;
+static char *log_timens_name = NULL;
 
 static int enable_local=0;
 static int local_stratum;
@@ -446,6 +450,7 @@ CNF_Initialise(int r, int client_only)
   rtc_device = Strdup(DEFAULT_RTC_DEVICE);
   hwclock_file = Strdup(DEFAULT_HWCLOCK_FILE);
   user = Strdup(DEFAULT_USER);
+  log_timens_name = NULL;
 
   if (client_only) {
     cmd_port = ntp_port = 0;
@@ -510,6 +515,7 @@ CNF_Finalise(void)
   Free(hwclock_file);
   Free(keys_file);
   Free(logdir);
+  Free(log_timens_name);
   Free(bind_ntp_iface);
   Free(bind_acq_iface);
   Free(bind_cmd_iface);
@@ -777,6 +783,10 @@ CNF_ParseLine(const char *filename, int number, char *line)
     parse_double(p, &stratum_weight);
   } else if (!strcasecmp(command, "tempcomp")) {
     parse_tempcomp(p);
+  } else if (!strcasecmp(command, "timens")) {
+    parse_timens(p);
+  } else if (!strcasecmp(command, "lognamespace")) {
+    parse_lognamespace(p);
   } else if (!strcasecmp(command, "user")) {
     parse_string(p, &user);
   } else if (!strcasecmp(command, "commandkey") ||
@@ -1572,6 +1582,66 @@ parse_tempcomp(char *line)
 
   Free(tempcomp_sensor_file);
   tempcomp_sensor_file = Strdup(p);
+}
+
+/* ================================================== */
+
+static double
+parse_timens_double(const char *value)
+{
+  char *end;
+  double result;
+
+  errno = 0;
+  result = strtod(value, &end);
+  if (errno != 0 || *end != '\0' || !isfinite(result))
+    command_parse_error();
+
+  return result;
+}
+
+/* ================================================== */
+
+static void
+parse_timens(char *line)
+{
+  char *name, *offset_arg, *reference_arg;
+  struct timespec reference;
+  double offset;
+  int r;
+
+  name = line;
+  line = CPS_SplitWord(name);
+  offset_arg = line;
+  line = CPS_SplitWord(offset_arg);
+  reference_arg = line;
+  line = CPS_SplitWord(reference_arg);
+
+  if (!*name || !*offset_arg || !*reference_arg || *line)
+    command_parse_error();
+
+  offset = parse_timens_double(offset_arg);
+  UTI_DoubleToTimespec(parse_timens_double(reference_arg), &reference);
+
+  r = TNS_UpdateOffset(name, offset, &reference);
+  if (r == TNS_ERROR_NOT_FOUND)
+    r = TNS_Create(name, offset, &reference);
+  if (r != TNS_SUCCESS)
+    other_parse_error("Could not record time namespace %s", name);
+}
+
+/* ================================================== */
+
+static void
+parse_lognamespace(char *line)
+{
+  check_number_of_args(line, 1);
+  if (!*line)
+    command_parse_error();
+
+  Free(log_timens_name);
+  log_timens_name = Strdup(line);
+  LOG_SetTimeNamespace(log_timens_name);
 }
 
 /* ================================================== */

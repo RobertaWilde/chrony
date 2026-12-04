@@ -34,6 +34,7 @@
 #include "conf.h"
 #include "logging.h"
 #include "memory.h"
+#include "timens.h"
 #include "util.h"
 
 /* This is used by DEBUG_LOG macro */
@@ -51,6 +52,8 @@ static FILE *file_log = NULL;
 static int system_log = 0;
 
 static int parent_fd = 0;
+
+static char *log_timens_name = NULL;
 
 struct LogFile {
   const char *name;
@@ -77,6 +80,7 @@ LOG_Initialise(void)
 {
   debug_prefix = Strdup("");
   log_contexts = 0;
+  log_timens_name = NULL;
 
   initialised = 1;
   LOG_OpenFileLog(NULL);
@@ -100,6 +104,7 @@ LOG_Finalise(void)
   LOG_CycleLogFiles();
 
   Free(debug_prefix);
+  Free(log_timens_name);
 
   initialised = 0;
 }
@@ -145,6 +150,7 @@ void LOG_Message(LOG_Severity severity,
 {
   char buf[2048];
   va_list other_args;
+  struct timespec now, host_ts;
   time_t t;
   struct tm *tm;
 
@@ -153,7 +159,12 @@ void LOG_Message(LOG_Severity severity,
 
   if (!system_log && file_log && severity >= log_min_severity) {
     /* Don't clutter up syslog with timestamps and internal debugging info */
-    time(&t);
+    if (clock_gettime(CLOCK_REALTIME, &now) < 0)
+      UTI_ZeroTimespec(&now);
+    if (log_timens_name &&
+        TNS_ToHostTimespec(log_timens_name, &now, &host_ts) == TNS_SUCCESS)
+      now = host_ts;
+    t = now.tv_sec;
     tm = gmtime(&t);
     if (tm) {
       strftime(buf, sizeof (buf), "%Y-%m-%dT%H:%M:%SZ", tm);
@@ -299,6 +310,15 @@ LOG_SetDebugPrefix(const char *prefix)
 {
   Free(debug_prefix);
   debug_prefix = Strdup(prefix);
+}
+
+/* ================================================== */
+
+void
+LOG_SetTimeNamespace(const char *name)
+{
+  Free(log_timens_name);
+  log_timens_name = name ? Strdup(name) : NULL;
 }
 
 /* ================================================== */

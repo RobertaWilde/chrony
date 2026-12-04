@@ -126,6 +126,9 @@ extern LOG_Severity LOG_GetContextSeverity(LOG_Context contexts);
 /* Set a prefix for debug messages */
 extern void LOG_SetDebugPrefix(const char *prefix);
 
+/* Select a time namespace for log timestamps, or NULL for the host clock */
+extern void LOG_SetTimeNamespace(const char *name);
+
 /* Log messages to a file instead of stderr, or stderr again if NULL */
 extern void LOG_OpenFileLog(const char *log_file);
 

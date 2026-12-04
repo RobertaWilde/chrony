@@ -56,6 +56,7 @@
 #include "privops.h"
 #include "smooth.h"
 #include "tempcomp.h"
+#include "timens.h"
 #include "util.h"
 
 /* ================================================== */
@@ -184,6 +185,7 @@ MAI_CleanupAndExit(void)
   delete_pidfile();
   
   CNF_Finalise();
+  TNS_Finalise();
   HSH_Finalise();
   LOG_Finalise();
 
@@ -506,6 +508,7 @@ int main
   do_platform_checks();
 
   LOG_Initialise();
+  TNS_Initialise();
 
   /* Parse long command-line options */
   for (optind = 1; optind < argc; optind++) {
