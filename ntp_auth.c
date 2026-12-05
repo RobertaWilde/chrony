@@ -32,6 +32,8 @@
 #include "logging.h"
 #include "memory.h"
 #include "ntp_auth.h"
+#include "ntp_ext.h"
+#include "ntp_replay.h"
 #include "ntp_signd.h"
 #include "nts_ntp.h"
 #include "nts_ntp_client.h"
@@ -45,7 +47,50 @@ struct NAU_Instance_Record {
   NTP_AuthMode mode;            /* Authentication mode of NTP packets */
   uint32_t key_id;              /* Identifier of a symmetric key */
   NNC_Instance nts;             /* Client NTS state */
+  IPAddr source_address;        /* Source address for replay protection */
+  NAU_FailureReason failure;    /* Reason for last authentication failure */
+  NAU_Stats stats;
 };
+
+/* ================================================== */
+
+static int
+add_replay_field(uint32_t key_id, NTP_Packet *packet, NTP_PacketInfo *info)
+{
+  NTP_EFReplayProtection ef;
+  uint32_t key_generation;
+  uint64_t sequence;
+
+  /* NTPv3 packets cannot carry extension fields */
+  if (info->version != 4)
+    return 1;
+
+  if (!KEY_GetKeyGeneration(key_id, &key_generation)) {
+    DEBUG_LOG("Could not get generation of key %"PRIu32, key_id);
+    return 0;
+  }
+
+  sequence = NRP_NextSequence(key_id, key_generation);
+
+  memset(&ef, 0, sizeof (ef));
+  ef.magic = htonl(NTP_EF_REPLAY_PROTECTION_MAGIC);
+  ef.key_generation = htonl(key_generation);
+  ef.sequence.hi = htonl(sequence >> 32);
+  ef.sequence.lo = htonl(sequence);
+
+  if (!NEF_AddField(packet, info, NTP_EF_REPLAY_PROTECTION, &ef, sizeof (ef))) {
+    DEBUG_LOG("Could not add replay protection field for key %"PRIu32, key_id);
+    return 0;
+  }
+
+  info->auth.replay.present = 1;
+  info->auth.replay.duplicate = 0;
+  info->auth.replay.key_generation = key_generation;
+  info->auth.replay.sequence = sequence;
+  info->ext_field_flags |= NTP_EF_FLAG_REPLAY_PROTECTION;
+
+  return 1;
+}
 
 /* ================================================== */
 
@@ -53,6 +98,9 @@ static int
 generate_symmetric_auth(uint32_t key_id, NTP_Packet *packet, NTP_PacketInfo *info)
 {
   int auth_len, max_auth_len;
+
+  if (!add_replay_field(key_id, packet, info))
+    return 0;
 
   if (info->length + NTP_MIN_MAC_LENGTH > sizeof (*packet)) {
     DEBUG_LOG("Packet too long");
@@ -104,6 +152,33 @@ check_symmetric_auth(NTP_Packet *packet, NTP_PacketInfo *info)
 
 /* ================================================== */
 
+static int
+check_replay(NAU_Instance instance, NTP_Packet *packet, NTP_PacketInfo *info)
+{
+  uint64_t content_hash;
+  uint32_t key_generation;
+
+  /* Authenticated NTPv4 packets must carry a replay protection field.
+     NTPv3 packets have no place for it. */
+  if (!info->auth.replay.present)
+    return info->version <= 3;
+
+  if (info->auth.replay.duplicate)
+    return 0;
+
+  if (!KEY_GetKeyGeneration(info->auth.mac.key_id, &key_generation) ||
+      key_generation != info->auth.replay.key_generation)
+    return 0;
+
+  content_hash = NRP_GetContentHash(packet, info->auth.mac.start);
+
+  return NRP_Check(&instance->source_address, info->auth.mac.key_id,
+                   key_generation, info->auth.replay.sequence,
+                   content_hash) == NRP_ACCEPTED;
+}
+
+/* ================================================== */
+
 static NAU_Instance
 create_instance(NTP_AuthMode mode)
 {
@@ -113,6 +188,9 @@ create_instance(NTP_AuthMode mode)
   instance->mode = mode;
   instance->key_id = INACTIVE_AUTHKEY;
   instance->nts = NULL;
+  memset(&instance->source_address, 0, sizeof (instance->source_address));
+  instance->failure = NAU_FAILURE_NONE;
+  memset(&instance->stats, 0, sizeof (instance->stats));
 
   assert(sizeof (instance->key_id) == 4);
 
@@ -181,12 +259,7 @@ NAU_IsAuthEnabled(NAU_Instance instance)
 int
 NAU_GetSuggestedNtpVersion(NAU_Instance instance)
 {
-  /* If the MAC in NTPv4 packets would be truncated, prefer NTPv3 for
-     compatibility with older chronyd servers */
-  if (instance->mode == NTP_AUTH_SYMMETRIC &&
-      KEY_GetAuthLength(instance->key_id) + sizeof (instance->key_id) > NTP_MAX_V4_MAC_LENGTH)
-    return 3;
-
+  /* NTPv4 is required for sequence replay protection */
   return NTP_VERSION;
 }
 
@@ -304,26 +377,48 @@ NAU_GenerateResponseAuth(NTP_Packet *request, NTP_PacketInfo *request_info,
 int
 NAU_CheckResponseAuth(NAU_Instance instance, NTP_Packet *response, NTP_PacketInfo *info)
 {
+  instance->failure = NAU_FAILURE_NONE;
+
   /* The authentication must match the expected mode */
-  if (info->auth.mode != instance->mode)
+  if (info->auth.mode != instance->mode) {
+    instance->failure = NAU_FAILURE_AUTH;
+    instance->stats.auth_failures++;
     return 0;
+  }
 
   switch (info->auth.mode) {
     case NTP_AUTH_NONE:
       break;
     case NTP_AUTH_SYMMETRIC:
       /* Check if it is authenticated with the specified key */
-      if (info->auth.mac.key_id != instance->key_id)
+      if (info->auth.mac.key_id != instance->key_id) {
+        instance->failure = NAU_FAILURE_AUTH;
+        instance->stats.auth_failures++;
         return 0;
+      }
       /* and that the MAC is valid */
-      if (!check_symmetric_auth(response, info))
+      if (!check_symmetric_auth(response, info)) {
+        instance->failure = NAU_FAILURE_AUTH;
+        instance->stats.auth_failures++;
         return 0;
+      }
+      /* and that the sequence number has not been seen before */
+      if (!check_replay(instance, response, info)) {
+        instance->failure = NAU_FAILURE_REPLAY;
+        instance->stats.replay_failures++;
+        return 0;
+      }
       break;
     case NTP_AUTH_NTS:
-      if (!NNC_CheckResponseAuth(instance->nts, response, info))
+      if (!NNC_CheckResponseAuth(instance->nts, response, info)) {
+        instance->failure = NAU_FAILURE_AUTH;
+        instance->stats.auth_failures++;
         return 0;
+      }
       break;
     default:
+      instance->failure = NAU_FAILURE_AUTH;
+      instance->stats.auth_failures++;
       return 0;
   }
 
@@ -335,6 +430,8 @@ NAU_CheckResponseAuth(NAU_Instance instance, NTP_Packet *response, NTP_PacketInf
 void
 NAU_ChangeAddress(NAU_Instance instance, IPAddr *address)
 {
+  instance->source_address = *address;
+
   switch (instance->mode) {
     case NTP_AUTH_NONE:
     case NTP_AUTH_SYMMETRIC:
@@ -345,6 +442,22 @@ NAU_ChangeAddress(NAU_Instance instance, IPAddr *address)
     default:
       assert(0);
   }
+}
+
+/* ================================================== */
+
+NAU_FailureReason
+NAU_GetFailureReason(NAU_Instance instance)
+{
+  return instance->failure;
+}
+
+/* ================================================== */
+
+void
+NAU_GetStats(NAU_Instance instance, NAU_Stats *stats)
+{
+  *stats = instance->stats;
 }
 
 /* ================================================== */

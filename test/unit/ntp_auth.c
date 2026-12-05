@@ -122,10 +122,11 @@ add_dummy_auth(NTP_AuthMode auth_mode, uint32_t key_id, NTP_Packet *packet, NTP_
 void
 test_unit(void)
 {
-  int i, j, can_auth_req, can_auth_res;
+  int i, j, auth_len, can_auth_req, can_auth_res;
   NTP_PacketInfo req_info, res_info;
   NTP_Packet req, res;
   NAU_Instance inst;
+  NAU_Stats nau_stats;
   RPT_AuthReport report;
   NTP_AuthMode mode;
   IPSockAddr nts_addr;
@@ -162,8 +163,7 @@ test_unit(void)
         key_id = random() % 7 + 2;
         inst = NAU_CreateSymmetricInstance(key_id);
         TEST_CHECK(NAU_IsAuthEnabled(inst));
-        TEST_CHECK(NAU_GetSuggestedNtpVersion(inst) ==
-                   (KEY_KeyKnown(inst->key_id) && KEY_GetAuthLength(inst->key_id) > 20 ? 3 : 4));
+        TEST_CHECK(NAU_GetSuggestedNtpVersion(inst) == 4);
         mode = NTP_AUTH_SYMMETRIC;
         can_auth_req = KEY_KeyKnown(key_id);
         can_auth_res = can_auth_req;
@@ -269,6 +269,65 @@ test_unit(void)
       NAU_DestroyInstance(inst);
     }
   }
+
+  /* Verify that replay checks are applied after successful MAC validation
+     and that missing or replayed sequence fields are counted separately from
+     MAC failures. */
+  NRP_Initialise();
+  inst = NAU_CreateSymmetricInstance(2);
+
+  memset(&nts_addr, 0, sizeof (nts_addr));
+  nts_addr.ip_addr.family = IPADDR_INET4;
+  nts_addr.ip_addr.addr.in4 = 0x01020304;
+  NAU_ChangeAddress(inst, &nts_addr.ip_addr);
+
+  prepare_packet(NTP_AUTH_SYMMETRIC, &req, &req_info, 1);
+  req.lvm = NTP_LVM(LEAP_Normal, 4, MODE_CLIENT);
+  req_info.version = 4;
+  TEST_CHECK(NAU_PrepareRequestAuth(inst));
+  TEST_CHECK(NAU_GenerateRequestAuth(inst, &req, &req_info));
+
+  prepare_packet(NTP_AUTH_SYMMETRIC, &res, &res_info, 0);
+  res.lvm = NTP_LVM(LEAP_Normal, 4, MODE_SERVER);
+  res_info.version = 4;
+  TEST_CHECK(NAU_GenerateResponseAuth(&req, &req_info, &res, &res_info, NULL, NULL, 0));
+  TEST_CHECK(NAU_CheckResponseAuth(inst, &res, &res_info));
+
+  res.stratum ^= 1;
+  TEST_CHECK(KEY_GenerateAuth(2, &res, res_info.auth.mac.start,
+                              (unsigned char *)&res + res_info.auth.mac.start + 4,
+                              res_info.auth.mac.length - 4) ==
+             res_info.auth.mac.length - 4);
+  TEST_CHECK(!NAU_CheckResponseAuth(inst, &res, &res_info));
+  TEST_CHECK(NAU_GetFailureReason(inst) == NAU_FAILURE_REPLAY);
+
+  memset(&res, 0, sizeof (res));
+  memset(&res_info, 0, sizeof (res_info));
+  res.lvm = NTP_LVM(LEAP_Normal, 4, MODE_SERVER);
+  res_info.length = NTP_HEADER_LENGTH;
+  res_info.version = 4;
+  res_info.mode = MODE_SERVER;
+  auth_len = KEY_GetAuthLength(2);
+  *(uint32_t *)((unsigned char *)&res + res_info.length) = htonl(2);
+  TEST_CHECK(KEY_GenerateAuth(2, &res, res_info.length,
+                              (unsigned char *)&res + res_info.length + 4,
+                              auth_len) == auth_len);
+  res_info.auth.mode = NTP_AUTH_SYMMETRIC;
+  res_info.auth.mac.start = NTP_HEADER_LENGTH;
+  res_info.auth.mac.length = 4 + auth_len;
+  res_info.auth.mac.key_id = 2;
+  res_info.length += 4 + auth_len;
+  TEST_CHECK(!NAU_CheckResponseAuth(inst, &res, &res_info));
+  TEST_CHECK(NAU_GetFailureReason(inst) == NAU_FAILURE_REPLAY);
+
+  ((unsigned char *)&res)[res_info.auth.mac.start + 4]++;
+  TEST_CHECK(!NAU_CheckResponseAuth(inst, &res, &res_info));
+  TEST_CHECK(NAU_GetFailureReason(inst) == NAU_FAILURE_AUTH);
+
+  NAU_GetStats(inst, &nau_stats);
+  TEST_CHECK(nau_stats.auth_failures == 1);
+  TEST_CHECK(nau_stats.replay_failures == 2);
+  NAU_DestroyInstance(inst);
 
   NNS_Finalise();
   NSD_Finalise();

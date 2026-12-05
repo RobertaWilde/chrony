@@ -2606,6 +2606,8 @@ process_cmd_ntpdata(char *line)
                  "Total RX        : %U\n"
                  "Total valid RX  : %U\n"
                  "Total good RX   : %U\n"
+                 "Total auth fail : %U\n"
+                 "Total replay fail: %U\n"
                  "Total kernel TX : %U\n"
                  "Total kernel RX : %U\n"
                  "Total HW TX     : %U\n"
@@ -2637,6 +2639,8 @@ process_cmd_ntpdata(char *line)
                  ntohl(reply.data.ntp_data.total_rx_count),
                  ntohl(reply.data.ntp_data.total_valid_count),
                  ntohl(reply.data.ntp_data.total_good_count),
+                 ntohl(reply.data.ntp_data.total_auth_fail_count),
+                 ntohl(reply.data.ntp_data.total_replay_fail_count),
                  ntohl(reply.data.ntp_data.total_kernel_tx_ts),
                  ntohl(reply.data.ntp_data.total_kernel_rx_ts),
                  ntohl(reply.data.ntp_data.total_hw_tx_ts),
@@ -2746,6 +2750,8 @@ process_cmd_serverstats(char *line)
                "NTS-KE connections accepted: %Q\n"
                "NTS-KE connections dropped : %Q\n"
                "Authenticated NTP packets  : %Q\n"
+               "NTP authentication failures : %Q\n"
+               "NTP replay failures        : %Q\n"
                "Interleaved NTP packets    : %Q\n"
                "NTP timestamps held        : %Q\n"
                "NTP timestamp span         : %Q\n"
@@ -2763,6 +2769,8 @@ process_cmd_serverstats(char *line)
                UTI_Integer64NetworkToHost(reply.data.server_stats.nke_hits),
                UTI_Integer64NetworkToHost(reply.data.server_stats.nke_drops),
                UTI_Integer64NetworkToHost(reply.data.server_stats.ntp_auth_hits),
+               UTI_Integer64NetworkToHost(reply.data.server_stats.ntp_auth_failures),
+               UTI_Integer64NetworkToHost(reply.data.server_stats.ntp_replay_failures),
                UTI_Integer64NetworkToHost(reply.data.server_stats.ntp_interleaved_hits),
                UTI_Integer64NetworkToHost(reply.data.server_stats.ntp_timestamps),
                UTI_Integer64NetworkToHost(reply.data.server_stats.ntp_span_seconds),

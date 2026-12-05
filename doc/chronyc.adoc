@@ -719,6 +719,8 @@ Total TX        : 24
 Total RX        : 24
 Total valid RX  : 24
 Total good RX   : 22
+Total auth fail : 0
+Total replay fail: 0
 Total kernel TX : 24
 Total kernel RX : 24
 Total HW TX     : 0
@@ -780,6 +782,11 @@ The number of packets which passed the first two groups of NTP tests.
 *Total good RX*:::
 The number of packets which passed all three groups of NTP tests, i.e. the NTP
 measurement was accepted.
+*Total auth fail*:::
+The number of packets which failed authentication with the configured key.
+*Total replay fail*:::
+The number of authenticated packets which were rejected by the replay
+protection window.
 *Total kernel TX*:::
 The number of packets sent to the source for which a timestamp was captured by
 the kernel.
@@ -1210,6 +1217,8 @@ Client log records dropped : 0
 NTS-KE connections accepted: 3
 NTS-KE connections dropped : 0
 Authenticated NTP packets  : 189
+NTP authentication failures : 0
+NTP replay failures        : 0
 Interleaved NTP packets    : 43
 NTP timestamps held        : 44
 NTP timestamp span         : 120
@@ -1245,6 +1254,13 @@ The number of NTS-KE connections dropped by the server due to rate limiting
 *Authenticated NTP packets*:::
 The number of received NTP requests that were authenticated (with a symmetric
 key or NTS).
+*NTP authentication failures*:::
+The number of received NTP requests and processed responses which failed
+authentication.
+*NTP replay failures*:::
+The number of authenticated NTP packets which were rejected because their
+sequence number was outside the replay protection window or reused with
+different content.
 *Interleaved NTP packets*:::
 The number of received NTP requests that were detected to be in the interleaved
 mode.

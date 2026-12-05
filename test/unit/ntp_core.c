@@ -149,6 +149,7 @@ static void
 send_response(int interleaved, int authenticated, int allow_update, int valid_ts, int valid_auth)
 {
   NTP_Packet *req, *res;
+  NTP_PacketInfo req_info;
   uint32_t key_id = 0;
   int i, auth_len = 0, ef_len, efs;
 
@@ -214,9 +215,35 @@ send_response(int interleaved, int authenticated, int allow_update, int valid_ts
   }
 
   if (authenticated) {
-    key_id = ntohl(*(uint32_t *)req->extensions);
+    if (parse_packet(req, req_length, &req_info) &&
+        req_info.auth.mode != NTP_AUTH_NONE)
+      key_id = req_info.auth.mac.key_id;
     if (key_id == 0)
       key_id = get_random_key_id();
+
+    if (NTP_LVM_TO_VERSION(res->lvm) == 4) {
+      NTP_EFReplayProtection ef;
+      NTP_PacketInfo ef_info;
+      uint32_t key_generation;
+      uint64_t sequence;
+
+      TEST_CHECK(KEY_GetKeyGeneration(key_id, &key_generation));
+      sequence = NRP_NextSequence(key_id, key_generation);
+
+      memset(&ef, 0, sizeof (ef));
+      ef.magic = htonl(NTP_EF_REPLAY_PROTECTION_MAGIC);
+      ef.key_generation = htonl(key_generation);
+      ef.sequence.hi = htonl(sequence >> 32);
+      ef.sequence.lo = htonl(sequence);
+
+      memset(&ef_info, 0, sizeof (ef_info));
+      ef_info.length = res_length;
+      ef_info.version = 4;
+      TEST_CHECK(NEF_AddField(res, &ef_info, NTP_EF_REPLAY_PROTECTION,
+                              &ef, sizeof (ef)));
+      res_length = ef_info.length;
+    }
+
     auth_len = KEY_GetAuthLength(key_id);
     assert(auth_len);
     if (NTP_LVM_TO_VERSION(res->lvm) == 4)
@@ -347,12 +374,12 @@ proc_response(NCR_Instance inst, int good, int valid, int updated_sync,
 
 static void
 process_replay(NCR_Instance inst, NTP_Packet *packet_queue,
-               int queue_length, int updated_init)
+               int queue_length)
 {
   do {
     res_buffer = packet_queue[random() % queue_length];
   } while (!UTI_CompareNtp64(&res_buffer.transmit_ts, &inst->remote_ntp_tx));
-  proc_response(inst, 0, 0, 0, updated_init, 0);
+  proc_response(inst, 0, 0, 0, -1, 0);
   advance_time(1e-6);
 }
 
@@ -552,15 +579,15 @@ test_unit(void)
       TEST_CHECK(inst1->valid_timestamps == (j > 0));
 
       DEBUG_LOG("response 1->2");
-      proc_response(inst2, j > source.params.interleaved, j > 0, j > 0, 1, 0);
+      proc_response(inst2, j > source.params.interleaved, j > 0, j > 0, -1, 0);
 
       packet_queue[(j * 2) % PACKET_QUEUE_LENGTH] = res_buffer;
 
       for (k = 0; k < j % 4 + 1; k++) {
         DEBUG_LOG("replay ?->1 %d", k);
-        process_replay(inst1, packet_queue, MIN(j * 2 + 1, PACKET_QUEUE_LENGTH), k ? -1 : 1);
+        process_replay(inst1, packet_queue, MIN(j * 2 + 1, PACKET_QUEUE_LENGTH));
         DEBUG_LOG("replay ?->2 %d", k);
-        process_replay(inst2, packet_queue, MIN(j * 2 + 1, PACKET_QUEUE_LENGTH), -1);
+        process_replay(inst2, packet_queue, MIN(j * 2 + 1, PACKET_QUEUE_LENGTH));
       }
 
       advance_time(1 << (source.params.minpoll - 1));
@@ -572,15 +599,15 @@ test_unit(void)
       TEST_CHECK(inst2->valid_timestamps == (j > 0));
 
       DEBUG_LOG("response 2->1");
-      proc_response(inst1, 1, 1, 1, 1, late_hwts);
+      proc_response(inst1, 1, 1, 1, -1, late_hwts);
 
       packet_queue[(j * 2 + 1) % PACKET_QUEUE_LENGTH] = res_buffer;
 
       for (k = 0; k < j % 4 + 1; k++) {
         DEBUG_LOG("replay ?->1 %d", k);
-        process_replay(inst1, packet_queue, MIN(j * 2 + 2, PACKET_QUEUE_LENGTH), k ? -1 : 1);
+        process_replay(inst1, packet_queue, MIN(j * 2 + 2, PACKET_QUEUE_LENGTH));
         DEBUG_LOG("replay ?->2 %d", k);
-        process_replay(inst2, packet_queue, MIN(j * 2 + 2, PACKET_QUEUE_LENGTH), -1);
+        process_replay(inst2, packet_queue, MIN(j * 2 + 2, PACKET_QUEUE_LENGTH));
       }
 
       advance_time(1 << (source.params.minpoll - 1));
@@ -630,6 +657,30 @@ test_unit(void)
   TEST_CHECK(info.auth.mac.start == NTP_HEADER_LENGTH);
   TEST_CHECK(info.auth.mac.length == 72);
   TEST_CHECK(info.auth.mac.key_id == 300);
+
+  {
+    NTP_EFReplayProtection ef;
+
+    packet.lvm = NTP_LVM(LEAP_Normal, 4, MODE_CLIENT);
+    TEST_CHECK(parse_packet(&packet, NTP_HEADER_LENGTH, &info));
+
+    memset(&ef, 0, sizeof (ef));
+    ef.magic = htonl(NTP_EF_REPLAY_PROTECTION_MAGIC);
+    ef.key_generation = htonl(1);
+    ef.sequence.lo = htonl(1);
+
+    TEST_CHECK(NEF_AddField(&packet, &info, NTP_EF_REPLAY_PROTECTION,
+                            &ef, sizeof (ef)));
+    TEST_CHECK(NEF_AddField(&packet, &info, NTP_EF_REPLAY_PROTECTION,
+                            &ef, sizeof (ef)));
+    add_dummy_auth(NTP_AUTH_SYMMETRIC, 400, &packet, &info);
+    memset(&info.auth, 0, sizeof (info.auth));
+    TEST_CHECK(parse_packet(&packet, info.length, &info));
+    TEST_CHECK(info.auth.replay.present == 1);
+    TEST_CHECK(info.auth.replay.duplicate == 1);
+    TEST_CHECK(info.auth.replay.key_generation == 1);
+    TEST_CHECK(info.auth.replay.sequence == 1);
+  }
 
   CLG_Finalise();
   KEY_Finalise();

@@ -33,6 +33,17 @@
 
 typedef struct NAU_Instance_Record *NAU_Instance;
 
+typedef enum {
+  NAU_FAILURE_NONE = 0,
+  NAU_FAILURE_AUTH,
+  NAU_FAILURE_REPLAY,
+} NAU_FailureReason;
+
+typedef struct {
+  uint64_t auth_failures;
+  uint64_t replay_failures;
+} NAU_Stats;
+
 /* Create an authenticator instance in a specific mode */
 extern NAU_Instance NAU_CreateNoneInstance(void);
 extern NAU_Instance NAU_CreateSymmetricInstance(uint32_t key_id);
@@ -72,6 +83,12 @@ extern int NAU_GenerateResponseAuth(NTP_Packet *request, NTP_PacketInfo *request
 /* Verify that a response is authentic */
 extern int NAU_CheckResponseAuth(NAU_Instance instance, NTP_Packet *response,
                                  NTP_PacketInfo *info);
+
+/* Get the reason for the last failed authentication check */
+extern NAU_FailureReason NAU_GetFailureReason(NAU_Instance instance);
+
+/* Get authentication failure counters of the instance */
+extern void NAU_GetStats(NAU_Instance instance, NAU_Stats *stats);
 
 /* Change an authentication-specific address (e.g. after replacing a source) */
 extern void NAU_ChangeAddress(NAU_Instance instance, IPAddr *address);

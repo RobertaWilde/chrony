@@ -96,11 +96,26 @@ generate_key_file(const char *name, uint32_t *key_ids)
   fclose(f);
 }
 
+static void
+generate_one_key_file(const char *name, uint32_t key_id, unsigned char fill)
+{
+  FILE *f;
+  int i;
+
+  f = fopen(name, "w");
+  TEST_CHECK(f);
+  fprintf(f, "%"PRIu32" MD5 HEX:", key_id);
+  for (i = 0; i < 16; i++)
+    fprintf(f, "%02hhX", (unsigned char)(fill + i));
+  fprintf(f, "\n");
+  fclose(f);
+}
+
 void
 test_unit(void)
 {
   int i, j, data_len, auth_len, type, bits, s, timing_fails, timing_iters;
-  uint32_t key_ids[KEYS], key;
+  uint32_t key_ids[KEYS], key, generation1, generation2;
   unsigned char data[100], auth[MAX_HASH_LENGTH], auth2[MAX_HASH_LENGTH];
   struct timespec ts1, ts2;
   double diff1, diff2;
@@ -115,6 +130,19 @@ test_unit(void)
 
   generate_key_file(KEYFILE, key_ids);
   KEY_Initialise();
+
+  TEST_CHECK(KEY_GetKeyGeneration(key_ids[0], &generation1));
+  KEY_Reload();
+  TEST_CHECK(KEY_GetKeyGeneration(key_ids[0], &generation2));
+  TEST_CHECK(generation2 == generation1);
+
+  generate_one_key_file(KEYFILE, key_ids[0], 0x80);
+  KEY_Reload();
+  TEST_CHECK(KEY_GetKeyGeneration(key_ids[0], &generation2));
+  TEST_CHECK(generation2 != generation1);
+
+  generate_key_file(KEYFILE, key_ids);
+  KEY_Reload();
 
   for (i = 0; i < 100; i++) {
     DEBUG_LOG("iteration %d", i);

@@ -1128,6 +1128,8 @@ CLG_GetServerStatsReport(RPT_ServerStatsReport *report)
   report->cmd_drops = total_drops[CLG_CMDMON];
   report->log_drops = total_record_drops;
   report->ntp_auth_hits = total_ntp_auth_hits;
+  report->ntp_auth_failures = 0;
+  report->ntp_replay_failures = 0;
   report->ntp_interleaved_hits = total_ntp_interleaved_hits;
   report->ntp_timestamps = ntp_ts_map.size;
   report->ntp_span_seconds = ntp_ts_map.size > 1 ?

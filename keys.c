@@ -50,6 +50,7 @@ typedef enum {
 
 typedef struct {
   uint32_t id;
+  uint32_t generation;
   int type;
   int length;
   KeyClass class;
@@ -67,6 +68,8 @@ static ARR_Instance keys;
 static int cache_valid;
 static uint32_t cache_key_id;
 static int cache_key_pos;
+
+static uint32_t get_key_generation(Key *key, const unsigned char *key_value);
 
 /* ================================================== */
 
@@ -248,6 +251,8 @@ KEY_Reload(void)
       continue;
     }
 
+    key.generation = get_key_generation(&key, (unsigned char *)key_value);
+
     ARR_AppendElement(keys, &key);
   }
 
@@ -312,6 +317,30 @@ get_key_by_id(uint32_t key_id)
 
 /* ================================================== */
 
+static uint32_t
+get_key_generation(Key *key, const unsigned char *key_value)
+{
+  uint32_t generation;
+  int i;
+
+  generation = 0x811c9dc5U;
+  generation ^= key->class;
+  generation *= 0x01000193U;
+  generation ^= key->type;
+  generation *= 0x01000193U;
+  generation ^= key->length;
+  generation *= 0x01000193U;
+
+  for (i = 0; i < key->length; i++) {
+    generation ^= key_value[i];
+    generation *= 0x01000193U;
+  }
+
+  return generation;
+}
+
+/* ================================================== */
+
 int
 KEY_KeyKnown(uint32_t key_id)
 {
@@ -371,6 +400,23 @@ KEY_GetKeyInfo(uint32_t key_id, int *type, int *bits)
 
   *type = key->type;
   *bits = 8 * key->length;
+
+  return 1;
+}
+
+/* ================================================== */
+
+int
+KEY_GetKeyGeneration(uint32_t key_id, uint32_t *generation)
+{
+  Key *key;
+
+  key = get_key_by_id(key_id);
+
+  if (!key)
+    return 0;
+
+  *generation = key->generation;
 
   return 1;
 }

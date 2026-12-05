@@ -19,6 +19,8 @@ Enhancements
 * Update seccomp filter
 * Warn if no hostnames of online sources can be resolved
 * Add -w option to chronyc to enable wider output for IPv6 addresses
+* Add sequence replay protection and authentication failure statistics to
+  symmetric NTP authentication
 
 Bug fixes
 ---------

@@ -99,6 +99,8 @@ Total TX        : [0-9]+
 Total RX        : [0-9]+
 Total valid RX  : [0-9]+
 Total good RX   : [0-9]+
+Total auth fail : [0-9]+
+Total replay fail: [0-9]+
 Total kernel TX : [0-9]+
 Total kernel RX : [0-9]+
 Total HW TX     : 0
@@ -118,6 +120,8 @@ Client log records dropped : 0
 NTS-KE connections accepted: 0
 NTS-KE connections dropped : 0
 Authenticated NTP packets  : 0
+NTP authentication failures : 0
+NTP replay failures        : 0
 Interleaved NTP packets    : 0
 NTP timestamps held        : 0
 NTP timestamp span         : 0

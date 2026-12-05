@@ -34,6 +34,7 @@
 #include "ntp_core.h"
 #include "ntp_ext.h"
 #include "ntp_io.h"
+#include "ntp_replay.h"
 #include "memory.h"
 #include "quantiles.h"
 #include "sched.h"
@@ -329,6 +330,10 @@ static int server_sock_fd6;
 
 static ADF_AuthTable access_auth_table;
 
+/* Counters of authentication and replay failures */
+static uint64_t server_auth_failures;
+static uint64_t server_replay_failures;
+
 /* Current offset between monotonic and cooked time, and its epoch ID
    which is reset on clock steps */
 static double server_mono_offset;
@@ -380,6 +385,7 @@ do_size_checks(void)
 
   assert(sizeof (NTP_EFNetCorrection) == 24);
   assert(sizeof (NTP_EFExpMonoRoot) == 24);
+  assert(sizeof (NTP_EFReplayProtection) == 16);
 }
 
 /* ================================================== */
@@ -451,6 +457,10 @@ NCR_Initialise(void)
   do_size_checks();
   do_time_checks();
 
+  server_auth_failures = 0;
+  server_replay_failures = 0;
+  NRP_Initialise();
+
   logfileid = CNF_GetLogMeasurements(&log_raw_measurements) ? LOG_FileOpen("measurements",
       "   Date (UTC) Time     IP Address   L St 123 567 ABCD  LP RP Score    Offset  Peer del. Peer disp.  Root del. Root disp. Refid     MTxRx")
     : -1;
@@ -487,6 +497,7 @@ NCR_Finalise(void)
 
   ARR_DestroyInstance(broadcasts);
   ADF_DestroyTable(access_auth_table);
+  NRP_Finalise();
 }
 
 /* ================================================== */
@@ -672,6 +683,8 @@ NCR_CreateInstance(NTP_Remote_Address *remote_addr, NTP_Source_Type type,
   } else {
     result->auth = NAU_CreateNoneInstance();
   }
+
+  NAU_ChangeAddress(result->auth, &remote_addr->ip_addr);
 
   if (result->ext_field_flags || result->interleaved)
     result->version = NTP_VERSION;
@@ -1559,6 +1572,10 @@ parse_packet(NTP_Packet *packet, int length, NTP_PacketInfo *info)
   info->ext_fields = 0;
   info->ext_field_flags = 0;
   info->auth.mode = NTP_AUTH_NONE;
+  info->auth.replay.present = 0;
+  info->auth.replay.duplicate = 0;
+  info->auth.replay.key_generation = 0;
+  info->auth.replay.sequence = 0;
 
   if (info->version < NTP_MIN_COMPAT_VERSION || info->version > NTP_MAX_COMPAT_VERSION) {
     DEBUG_LOG("NTP packet has invalid version %d", info->version);
@@ -1635,6 +1652,23 @@ parse_packet(NTP_Packet *packet, int length, NTP_PacketInfo *info)
         if (is_exp_ef(ef_body, ef_body_length, sizeof (NTP_EFExpMonoRoot),
                       NTP_EF_EXP_MONO_ROOT_MAGIC))
           info->ext_field_flags |= NTP_EF_FLAG_EXP_MONO_ROOT;
+        break;
+      case NTP_EF_REPLAY_PROTECTION:
+        if (ef_body_length == sizeof (NTP_EFReplayProtection)) {
+          NTP_EFReplayProtection *ef = ef_body;
+
+          if (ntohl(ef->magic) == NTP_EF_REPLAY_PROTECTION_MAGIC) {
+            if (info->auth.replay.present) {
+              info->auth.replay.duplicate = 1;
+            } else {
+              info->auth.replay.present = 1;
+              info->auth.replay.key_generation = ntohl(ef->key_generation);
+              info->auth.replay.sequence =
+                ((uint64_t)ntohl(ef->sequence.hi) << 32) | ntohl(ef->sequence.lo);
+            }
+            info->ext_field_flags |= NTP_EF_FLAG_REPLAY_PROTECTION;
+          }
+        }
         break;
       default:
         DEBUG_LOG("Unknown extension field type=%x", (unsigned int)ef_type);
@@ -2045,7 +2079,21 @@ process_response(NCR_Instance inst, int saved, NTP_Local_Address *local_addr,
   /* Test 5 checks for authentication failure.  If it is a saved message,
      which had to pass all these tests before, avoid authenticating it for
      the second time (that is not allowed in the NTS code). */
-  test5 = saved || NAU_CheckResponseAuth(inst->auth, message, info);
+  if (saved) {
+    test5 = 1;
+  } else {
+    test5 = NAU_CheckResponseAuth(inst->auth, message, info);
+
+    if (!test5 && NAU_IsAuthEnabled(inst->auth)) {
+      if (NAU_GetFailureReason(inst->auth) == NAU_FAILURE_REPLAY) {
+        inst->report.total_replay_fail_count++;
+        server_replay_failures++;
+      } else {
+        inst->report.total_auth_fail_count++;
+        server_auth_failures++;
+      }
+    }
+  }
 
   /* Test 6 checks for unsynchronised server */
   test6 = pkt_leap == LEAP_Normal &&
@@ -2715,6 +2763,7 @@ NCR_ProcessRxUnknown(NTP_Remote_Address *remote_addr, NTP_Local_Address *local_a
   /* Check authentication */
   if (!NAU_CheckRequestAuth(message, &info, &kod)) {
     DEBUG_LOG("NTP packet failed auth mode=%d kod=%"PRIx32, (int)info.auth.mode, kod);
+    server_auth_failures++;
 
     /* Don't respond unless a non-zero KoD was returned */
     if (kod == 0)
@@ -3134,6 +3183,15 @@ void
 NCR_GetNTPReport(NCR_Instance inst, RPT_NTPReport *report)
 {
   *report = inst->report;
+}
+
+/* ================================================== */
+
+void
+NCR_GetAuthStats(uint64_t *auth_failures, uint64_t *replay_failures)
+{
+  *auth_failures = server_auth_failures;
+  *replay_failures = server_replay_failures;
 }
 
 /* ================================================== */

@@ -1112,8 +1112,12 @@ static void
 handle_server_stats(CMD_Request *rx_message, CMD_Reply *tx_message)
 {
   RPT_ServerStatsReport report;
+  uint64_t auth_failures, replay_failures;
 
   CLG_GetServerStatsReport(&report);
+  NCR_GetAuthStats(&auth_failures, &replay_failures);
+  report.ntp_auth_failures = auth_failures;
+  report.ntp_replay_failures = replay_failures;
   tx_message->reply = htons(RPY_SERVER_STATS4);
   tx_message->data.server_stats.ntp_hits = UTI_Integer64HostToNetwork(report.ntp_hits);
   tx_message->data.server_stats.nke_hits = UTI_Integer64HostToNetwork(report.nke_hits);
@@ -1124,6 +1128,10 @@ handle_server_stats(CMD_Request *rx_message, CMD_Reply *tx_message)
   tx_message->data.server_stats.log_drops = UTI_Integer64HostToNetwork(report.log_drops);
   tx_message->data.server_stats.ntp_auth_hits =
     UTI_Integer64HostToNetwork(report.ntp_auth_hits);
+  tx_message->data.server_stats.ntp_auth_failures =
+    UTI_Integer64HostToNetwork(report.ntp_auth_failures);
+  tx_message->data.server_stats.ntp_replay_failures =
+    UTI_Integer64HostToNetwork(report.ntp_replay_failures);
   tx_message->data.server_stats.ntp_interleaved_hits =
     UTI_Integer64HostToNetwork(report.ntp_interleaved_hits);
   tx_message->data.server_stats.ntp_timestamps =
@@ -1188,6 +1196,8 @@ handle_ntp_data(CMD_Request *rx_message, CMD_Reply *tx_message)
   tx_message->data.ntp_data.total_rx_count = htonl(report.total_rx_count);
   tx_message->data.ntp_data.total_valid_count = htonl(report.total_valid_count);
   tx_message->data.ntp_data.total_good_count = htonl(report.total_good_count);
+  tx_message->data.ntp_data.total_auth_fail_count = htonl(report.total_auth_fail_count);
+  tx_message->data.ntp_data.total_replay_fail_count = htonl(report.total_replay_fail_count);
   tx_message->data.ntp_data.total_kernel_tx_ts = htonl(report.total_kernel_tx_ts);
   tx_message->data.ntp_data.total_kernel_rx_ts = htonl(report.total_kernel_rx_ts);
   tx_message->data.ntp_data.total_hw_tx_ts = htonl(report.total_hw_tx_ts);

@@ -432,6 +432,16 @@ only.
 When a key is specified by the *key* option to enable authentication, both
 peers must use the same key and the same key number.
 +
+Authenticated NTPv4 packets sent by *chronyd* include an extension field
+carrying the key generation and a sequence number.  The receiver keeps a
+sliding window of recently seen sequence numbers for each source and key
+generation.  Packets with a sequence number outside the window, a duplicate
+sequence number, or the same sequence number with different content are
+rejected.  This protects authenticated sources against replay attacks.  The
+window is reset when the key is replaced with different key material.  Both
+NTPv4 peers must support this extension field; an authenticated NTPv4 packet
+without it is rejected.
++
 Note that the symmetric mode is less secure than the client/server mode. A
 denial-of-service attack is possible on unauthenticated symmetric associations,
 i.e. when the peer was specified without the *key* option. An attacker who does

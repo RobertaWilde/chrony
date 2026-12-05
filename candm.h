@@ -686,6 +686,8 @@ typedef struct {
   Integer64 cmd_drops;
   Integer64 log_drops;
   Integer64 ntp_auth_hits;
+  Integer64 ntp_auth_failures;
+  Integer64 ntp_replay_failures;
   Integer64 ntp_interleaved_hits;
   Integer64 ntp_timestamps;
   Integer64 ntp_span_seconds;
@@ -695,7 +697,7 @@ typedef struct {
   Integer64 ntp_kernel_tx_timestamps;
   Integer64 ntp_hw_rx_timestamps;
   Integer64 ntp_hw_tx_timestamps;
-  Integer64 reserved[4];
+  Integer64 reserved[2];
   int32_t EOR;
 } RPY_ServerStats;
 
@@ -766,11 +768,13 @@ typedef struct {
   uint32_t total_rx_count;
   uint32_t total_valid_count;
   uint32_t total_good_count;
+  uint32_t total_auth_fail_count;
+  uint32_t total_replay_fail_count;
   uint32_t total_kernel_tx_ts;
   uint32_t total_kernel_rx_ts;
   uint32_t total_hw_tx_ts;
   uint32_t total_hw_rx_ts;
-  uint32_t reserved[4];
+  uint32_t reserved[2];
   int32_t EOR;
 } RPY_NTPData;
 

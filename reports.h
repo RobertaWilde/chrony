@@ -117,6 +117,8 @@ typedef struct {
   uint64_t cmd_drops;
   uint64_t log_drops;
   uint64_t ntp_auth_hits;
+  uint64_t ntp_auth_failures;
+  uint64_t ntp_replay_failures;
   uint64_t ntp_interleaved_hits;
   uint64_t ntp_timestamps;
   uint64_t ntp_span_seconds;
@@ -180,6 +182,8 @@ typedef struct {
   uint32_t total_rx_count;
   uint32_t total_valid_count;
   uint32_t total_good_count;
+  uint32_t total_auth_fail_count;
+  uint32_t total_replay_fail_count;
   uint32_t total_kernel_tx_ts;
   uint32_t total_kernel_rx_ts;
   uint32_t total_hw_tx_ts;

@@ -117,9 +117,11 @@ typedef struct {
 
 #define NTP_EF_NET_CORRECTION           0x010A
 #define NTP_EF_EXP_MONO_ROOT            0xF323
+#define NTP_EF_REPLAY_PROTECTION        0x0505
 
 #define NTP_EF_FLAG_NET_CORRECTION      0x1
 #define NTP_EF_FLAG_EXP_MONO_ROOT       0x2
+#define NTP_EF_FLAG_REPLAY_PROTECTION   0x4
 
 /* Network Correction extension field */
 typedef struct {
@@ -137,6 +139,15 @@ typedef struct {
 } NTP_EFExpMonoRoot;
 
 #define NTP_EF_EXP_MONO_ROOT_MAGIC      0xF5BEDD9AU
+
+/* Replay protection extension field */
+typedef struct {
+  uint32_t magic;
+  uint32_t key_generation;
+  NTP_int64 sequence;
+} NTP_EFReplayProtection;
+
+#define NTP_EF_REPLAY_PROTECTION_MAGIC  0x52504C59U /* RPLY */
 
 /* Authentication extension fields */
 
@@ -171,6 +182,12 @@ typedef struct {
       int length;
       uint32_t key_id;
     } mac;
+    struct {
+      int present;
+      int duplicate;
+      uint32_t key_generation;
+      uint64_t sequence;
+    } replay;
   } auth;
 } NTP_PacketInfo;
 

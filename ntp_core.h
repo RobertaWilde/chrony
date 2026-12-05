@@ -124,6 +124,7 @@ extern void NCR_InitiateSampleBurst(NCR_Instance inst, int n_good_samples, int n
 extern void NCR_ReportSource(NCR_Instance inst, RPT_SourceReport *report);
 extern void NCR_GetAuthReport(NCR_Instance inst, RPT_AuthReport *report);
 extern void NCR_GetNTPReport(NCR_Instance inst, RPT_NTPReport *report);
+extern void NCR_GetAuthStats(uint64_t *auth_failures, uint64_t *replay_failures);
 
 extern int NCR_AddAccessRestriction(IPAddr *ip_addr, int subnet_bits, int allow, int all);
 extern int NCR_CheckAccessRestriction(IPAddr *ip_addr);
