@@ -26,3 +26,6 @@ tags
 /test/unit/Makefile
 /test/unit/*.test
 /test/unit/*.o
+/tests/time_trust/time_trust_test
+/tests/time_trust/time_trust_bench
+/tests/time_trust/time_trust_demo
