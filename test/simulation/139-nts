@@ -140,8 +140,12 @@ nocerttimecheck 1"
 
 run_test || test_fail
 check_chronyd_exit || test_fail
-check_source_selection || test_fail
-check_sync || test_fail
+check_source_selection && test_fail
+check_sync && test_fail
+
+check_file_messages "	2	1	.*	123	" 0 0 log.packets || test_fail
+check_log_messages "expired certificate" 4 4 || test_fail
+check_log_messages "nocerttimecheck is obsolete" 1 1 || test_fail
 
 export CLKNETSIM_START_DATE=$(date -d 'Jan  1 00:00:00 UTC 2010' +'%s')
 

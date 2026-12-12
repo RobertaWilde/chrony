@@ -987,29 +987,18 @@ ntstrustedcerts 1 /etc/pki/nts/ca2.example.net.crt
 ntstrustedcerts 1 /etc/pki/nts/ca3.example.net.crt
 ntstrustedcerts 2 /etc/pki/nts/ntp2.example.net.crt
 ----
++
+The activation and expiration times of all certificates in the server chain
+are always validated.  If the clock is synchronized, the estimated clock error
+must not exceed 50 milliseconds and the whole uncertainty interval must be
+inside the certificate validity interval.  NTS-KE is rejected otherwise.  A
+clock which has not yet been synchronized can be used for up to 7 days after
+start to bootstrap NTS, but it is still checked against the certificate
+validity times.
 
 [[nosystemcert]]*nosystemcert*::
 This directive disables the system's default trusted CAs. Only certificates
 specified by the *ntstrustedcerts* directive will be trusted.
-
-[[nocerttimecheck]]*nocerttimecheck* _limit_::
-This directive disables the checks of the activation and expiration times of
-certificates for the specified number of clock updates. It allows the NTS
-authentication mechanism to be used on computers which start with the wrong time
-(e.g. due to not having an RTC or backup battery). Disabling the time checks
-has important security implications and should be used only as a last resort,
-preferably with a minimal number of trusted certificates. The default value is
-0, which means the time checks are always enabled.
-+
-An example of the directive is:
-+
-----
-nocerttimecheck 1
-----
-+
-This would disable the time checks until the clock is updated for the first
-time, assuming the first update corrects the clock and later checks can work
-with the correct time.
 
 [[refresh]]*refresh* _interval_::
 This directive specifies the minimum interval (in seconds) between refreshing

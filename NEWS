@@ -24,6 +24,8 @@ Bug fixes
 ---------
 * Fix ratelimit directives to accept burst values over 32
 * Fix handling of hardware RX timestamps with zero interface index
+* Validate NTS-KE certificates against a bounded trusted clock and reject
+  certificates which may be expired; remove the nocerttimecheck bypass
 
 New in version 4.8
 ==================

@@ -30,6 +30,7 @@
 
 #include "sysincl.h"
 
+#include "certtime.h"
 #include "memory.h"
 #include "reference.h"
 #include "util.h"
@@ -156,6 +157,7 @@ handle_slew(struct timespec *raw,
   if (change_type == LCL_ChangeUnknownStep) {
     last_ref_update = 0.0;
     REF_SetUnsynchronised();
+    CERTTIME_NotifyUnknownStep();
   }
 }
 
@@ -169,6 +171,7 @@ REF_Initialise(void)
   double our_frequency_ppm;
 
   mode = REF_ModeNormal;
+  CERTTIME_Reset();
   are_we_synchronised = 0;
   initialised = 1;
   our_root_dispersion = 1.0;
@@ -536,13 +539,16 @@ get_root_dispersion(struct timespec *ts)
 static void
 update_sync_status(struct timespec *now)
 {
-  double elapsed;
+  double elapsed, max_error;
 
   elapsed = fabs(UTI_DiffTimespecsToDouble(now, &our_ref_time));
+  max_error = our_root_delay / 2.0 + get_root_dispersion(now);
 
-  LCL_SetSyncStatus(are_we_synchronised,
-                    our_offset_sd + elapsed * our_frequency_sd,
-                    our_root_delay / 2.0 + get_root_dispersion(now));
+  CERTTIME_Update(now, SCH_GetLastEventMonoTime(), are_we_synchronised,
+                  max_error, our_skew + fabs(our_residual_freq), our_ref_id);
+
+  LCL_SetSyncStatus(are_we_synchronised, our_offset_sd + elapsed * our_frequency_sd,
+                    max_error);
 }
 
 /* ================================================== */
@@ -897,6 +903,7 @@ REF_SetUnsynchronised(void)
     unsynchronised_since = SCH_GetLastEventMonoTime();
   are_we_synchronised = 0;
 
+  CERTTIME_SetUnsynchronised(&now, SCH_GetLastEventMonoTime());
   LCL_SetSyncStatus(0, 0.0, 0.0);
 
   write_log(&now, 0, LCL_ReadAbsoluteFrequency(), 0.0, 0.0, uncorrected_offset,

@@ -31,7 +31,6 @@
 
 #include "nts_ke_session.h"
 
-#include "conf.h"
 #include "local.h"
 #include "logging.h"
 #include "memory.h"
@@ -85,8 +84,6 @@ struct NKSN_Instance_Record {
 /* ================================================== */
 
 static int credentials_counter = 0;
-
-static int clock_updates = 0;
 
 /* ================================================== */
 
@@ -457,26 +454,11 @@ read_write_socket(int fd, int event, void *arg)
 
 /* ================================================== */
 
-static time_t
-get_time(time_t *t)
-{
-  struct timespec now;
-
-  LCL_ReadCookedTime(&now, NULL);
-  if (t)
-    *t = now.tv_sec;
-
-  return now.tv_sec;
-}
-
-/* ================================================== */
-
 static void
-handle_step(struct timespec *raw, struct timespec *cooked, double dfreq,
-            double doffset, LCL_ChangeType change_type, void *anything)
+get_clock(struct timespec *wall, double *mono)
 {
-  if (change_type != LCL_ChangeUnknownStep && clock_updates < INT_MAX)
-    clock_updates++;
+  LCL_ReadCookedTime(wall, NULL);
+  *mono = SCH_GetLastEventMonoTime();
 }
 
 /* ================================================== */
@@ -489,13 +471,11 @@ init_tls(void)
   if (tls_initialised)
     return 1;
 
-  if (!TLS_Initialise(&get_time))
+  if (!TLS_Initialise(get_clock))
     return 0;
 
   tls_initialised = 1;
   DEBUG_LOG("Initialised");
-
-  LCL_AddParameterChangeHandler(handle_step, NULL);
 
   return 1;
 }
@@ -507,8 +487,6 @@ deinit_tls(void)
 {
   if (!tls_initialised || credentials_counter > 0)
     return;
-
-  LCL_RemoveParameterChangeHandler(handle_step, NULL);
 
   TLS_Finalise();
   tls_initialised = 0;
@@ -614,8 +592,7 @@ NKSN_StartSession(NKSN_Instance inst, int sock_fd, const char *label,
   assert(inst->state == KE_STOPPED);
 
   inst->tls_session = TLS_CreateInstance(inst->server, sock_fd, inst->server_name,
-                                         label, NKE_ALPN_NAME, credentials,
-                                         clock_updates < CNF_GetNoCertTimeCheck());
+                                         label, NKE_ALPN_NAME, credentials);
   if (!inst->tls_session)
     return 0;
 

@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid82211",
+  "B": "/home/dev/feedback/uid82211",
+  "sha": "185cf443b1fe416f98d07b8005aa888d43c5facd",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "mlichvar",
+    "repo": "chrony",
+    "sha": "185cf443b1fe416f98d07b8005aa888d43c5facd"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "chrony",
+    "cloneUrl": "https://github.com/RobertaWilde/chrony.git"
+  },
+  "at": "2026-12-12T00:35:04.726Z"
+}

@@ -47,8 +47,11 @@ typedef enum {
   TLS_AGAIN_OUTPUT,
 } TLS_Status;
 
+/* Read the current cooked wall time and monotonic time. */
+typedef void (*TLS_ClockFunction)(struct timespec *wall, double *mono);
+
 /* Initialize TLS */
-extern int TLS_Initialise(time_t (*get_time)(time_t *t));
+extern int TLS_Initialise(TLS_ClockFunction get_clock);
 
 /* Deinitialize TLS */
 extern void TLS_Finalise(void);
@@ -65,7 +68,7 @@ extern void TLS_DestroyCredentials(TLS_Credentials credentials);
 /* Create new TLS session instance */
 extern TLS_Instance TLS_CreateInstance(int server_mode, int sock_fd, const char *server_name,
                                        const char *label, const char *alpn_name,
-                                       TLS_Credentials credentials, int disable_time_checks);
+                                       TLS_Credentials credentials);
 
 /* Destroy TLS instance */
 extern void TLS_DestroyInstance(TLS_Instance inst);

@@ -869,12 +869,10 @@ over HTTPS). A client that was shut down for years will still be able to
 synchronise its clock and perform the update as long as the server keeps
 the old certificate.
 
-As a last resort, you can disable the time checks by the `nocerttimecheck`
-directive. This has some important security implications. To reduce the
-security risk, you can use the `nosystemcert` and `ntstrustedcerts` directives
-to disable the system's default trusted certificate authorities and trust only
-a minimal set of selected authorities needed to validate the certificates of
-used NTP servers.
+The `nocerttimecheck` directive is no longer supported. Disabling certificate
+time checks allows an expired certificate to be accepted. If the initial time
+is not reliable, configure an RTC or another trusted local clock source, or
+provide the correct time before starting the NTS client.
 
 === Using a Windows NTP server?
 

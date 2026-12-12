@@ -31,6 +31,7 @@
 
 #include "tls.h"
 
+#include "certtime.h"
 #include "conf.h"
 #include "logging.h"
 #include "memory.h"
@@ -51,12 +52,34 @@ struct TLS_Instance_Record {
 
 static gnutls_priority_t priority_cache;
 
+static TLS_ClockFunction clock_function;
+
+/* ================================================== */
+
+static time_t
+get_time(time_t *t)
+{
+  struct timespec wall;
+  CERTTIME_Snapshot snapshot;
+  double mono;
+
+  clock_function(&wall, &mono);
+  CERTTIME_GetSnapshot(&wall, mono, &snapshot);
+
+  if (t)
+    *t = snapshot.time.tv_sec;
+
+  return snapshot.time.tv_sec;
+}
+
 /* ================================================== */
 
 int
-TLS_Initialise(time_t (*get_time)(time_t *t))
+TLS_Initialise(TLS_ClockFunction get_clock)
 {
   int r = gnutls_global_init();
+
+  clock_function = get_clock;
 
   if (r < 0)
     LOG_FATAL("Could not initialise %s : %s", "gnutls", gnutls_strerror(r));
@@ -164,13 +187,23 @@ TLS_DestroyCredentials(TLS_Credentials credentials)
 
 TLS_Instance
 TLS_CreateInstance(int server_mode, int sock_fd, const char *server_name, const char *label,
-                   const char *alpn_name, TLS_Credentials credentials, int disable_time_checks)
+                   const char *alpn_name, TLS_Credentials credentials)
 {
+  TLS_Instance inst;
   gnutls_datum_t alpn;
-  unsigned int flags;
+  struct timespec wall;
+  double mono;
   int r, name_len;
 
-  TLS_Instance inst = MallocNew(struct TLS_Instance_Record);
+  if (!server_mode) {
+    clock_function(&wall, &mono);
+    if (!CERTTIME_IsUsable(&wall, mono)) {
+      LOG(LOGS_ERR, "Clock is not sufficiently accurate for NTS-KE certificate validation");
+      return NULL;
+    }
+  }
+
+  inst = MallocNew(struct TLS_Instance_Record);
 
   inst->session = NULL;
   inst->server = server_mode;
@@ -204,14 +237,7 @@ TLS_CreateInstance(int server_mode, int sock_fd, const char *server_name, const 
         goto error;
     }
 
-    flags = 0;
-
-    if (disable_time_checks) {
-      flags |= GNUTLS_VERIFY_DISABLE_TIME_CHECKS | GNUTLS_VERIFY_DISABLE_TRUSTED_TIME_CHECKS;
-      DEBUG_LOG("Disabled time checks");
-    }
-
-    gnutls_session_set_verify_cert(inst->session, inst->server_name, flags);
+    gnutls_session_set_verify_cert(inst->session, inst->server_name, 0);
   }
 
   r = gnutls_priority_set(inst->session, priority_cache);
@@ -272,6 +298,58 @@ check_alpn(TLS_Instance inst)
 
 /* ================================================== */
 
+static int
+check_certificate_time(TLS_Instance inst)
+{
+  const gnutls_datum_t *peers;
+  gnutls_x509_crt_t cert;
+  struct timespec wall;
+  unsigned int i, n_peers;
+  time_t not_before, not_after;
+  double mono, uncertainty;
+  int r, valid;
+
+  if (inst->server)
+    return 1;
+
+  peers = gnutls_certificate_get_peers(inst->session, &n_peers);
+  if (!peers || n_peers == 0) {
+    LOG(LOGS_ERR, "No certificate received from %s", inst->label);
+    return 0;
+  }
+
+  clock_function(&wall, &mono);
+  valid = 1;
+
+  for (i = 0; i < n_peers; i++) {
+    r = gnutls_x509_crt_init(&cert);
+    if (r < 0)
+      return 0;
+
+    r = gnutls_x509_crt_import(cert, &peers[i], GNUTLS_X509_FMT_DER);
+    if (r < 0) {
+      gnutls_x509_crt_deinit(cert);
+      return 0;
+    }
+
+    not_before = gnutls_x509_crt_get_activation_time(cert);
+    not_after = gnutls_x509_crt_get_expiration_time(cert);
+    if (!CERTTIME_IsCertificateValid(&wall, mono, not_before, not_after, &uncertainty)) {
+      LOG(LOGS_ERR, "Certificate %u from %s is not valid within the trusted time window "
+          "(validity %" PRIi64 "..%" PRIi64 ", now %" PRIi64 ", clock error %.3f seconds)",
+          i, inst->label, (int64_t)not_before, (int64_t)not_after,
+          (int64_t)wall.tv_sec, uncertainty);
+      valid = 0;
+    }
+
+    gnutls_x509_crt_deinit(cert);
+  }
+
+  return valid;
+}
+
+/* ================================================== */
+
 TLS_Status
 TLS_DoHandshake(TLS_Instance inst)
 {
@@ -314,6 +392,11 @@ TLS_DoHandshake(TLS_Instance inst)
 
   if (!check_alpn(inst)) {
     LOG(inst->server ? LOGS_DEBUG : LOGS_ERR, "NTS-KE not supported by %s", inst->label);
+    return TLS_FAILED;
+  }
+
+  if (!check_certificate_time(inst)) {
+    LOG(LOGS_ERR, "Certificate time validation failed for %s", inst->label);
     return TLS_FAILED;
   }
 

@@ -277,9 +277,6 @@ static int nts_rotate = 604800; /* 1 week */
 static ARR_Instance nts_trusted_certs_paths; /* array of (char *) */
 static ARR_Instance nts_trusted_certs_ids; /* array of uint32_t */
 
-/* Number of clock updates needed to enable certificate time checks */
-static int no_cert_time_check = 0;
-
 /* Flag disabling use of system trusted certificates */
 static int no_system_cert = 0;
 
@@ -701,7 +698,11 @@ CNF_ParseLine(const char *filename, int number, char *line)
   } else if (!strcasecmp(command, "minstratum")) {
     parse_int(p, &min_stratum, 0, INT_MAX);
   } else if (!strcasecmp(command, "nocerttimecheck")) {
-    parse_int(p, &no_cert_time_check, 0, INT_MAX);
+    int limit;
+
+    parse_int(p, &limit, 0, INT_MAX);
+    LOG(LOGS_WARN, "nocerttimecheck is obsolete and ignored; "
+        "certificate time checks cannot be disabled");
   } else if (!strcasecmp(command, "noclientlog")) {
     parse_null(p, &no_client_log);
   } else if (!strcasecmp(command, "nosystemcert")) {
@@ -2858,12 +2859,4 @@ int
 CNF_GetNoSystemCert(void)
 {
   return no_system_cert;
-}
-
-/* ================================================== */
-
-int
-CNF_GetNoCertTimeCheck(void)
-{
-  return no_cert_time_check;
 }
